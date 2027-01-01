@@ -12,12 +12,6 @@ iOS 27.0 - 27.2.1, and the betas from 27.0 beta 3 to 27.2.
 
 ![NetHUD on the iPad](docs/nethud_ipad_zoom.png)
 
-## Clippa in jinsb
-
-Tap the viewfinder on the Tweaks tab or double-tap with two fingers inside jinsb. Drag across the region you want to keep and lift your finger to pin it. Drag to move, pinch to resize, or double-tap the pin to close it. A new selection replaces the pin. Cancel to keep the previous one.
-
-The pin stays visible across jinsb tabs. It hides when you leave jinsb and returns when you come back. The image stays in memory.
-
 ## Tweaks included
 
 | tweak | what it does |

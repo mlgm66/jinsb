@@ -1,7 +1,6 @@
 //  SceneDelegate.m
 
 #import "SceneDelegate.h"
-#import "Clippa/CLPInstantOverlay.h"
 #import "ViewController.h"
 #import "Prefs.h"
 #import "Sources.h"
@@ -33,7 +32,6 @@
     if ([NSProcessInfo.processInfo.arguments containsObject:@"tab=tweaks"]) tabs.selectedIndex = 1;
     if ([NSProcessInfo.processInfo.arguments containsObject:@"tab=sources"]) tabs.selectedIndex = 3;
     self.window.rootViewController = tabs;
-    [CLPInstantOverlay installInWindow:self.window entry:tweaks.viewControllers.firstObject.navigationItem];
     [log.viewControllers.firstObject loadViewIfNeeded];      // the log's controller reads the launch arguments, whichever tab is in front
 }
 

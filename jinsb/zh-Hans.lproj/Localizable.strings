@@ -143,8 +143,3 @@
 "The injection failed. Open jinsb to see the log." = "注入失败。请打开 jinsb 查看日志。";
 "iOS does not let jinsb run in the background. Open jinsb instead." = "iOS 不允许 jinsb 在后台运行。请直接打开 jinsb。";
 "Starts the tweaks without opening jinsb." = "无需打开 jinsb 即可启动插件。";
-
-"Clippa · Pin a region" = "Clippa · 框选贴图";
-"Drag to select, release to pin" = "拖动框选，松手贴图";
-"Couldn't capture this region" = "暂时无法截取此区域";
-"Close" = "关闭";
