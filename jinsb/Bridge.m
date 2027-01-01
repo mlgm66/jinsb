@@ -528,11 +528,30 @@ static void shadow_bind(RLProxy *p, Class c) {      // +alloc of a tweak class t
     if (t->is_window) rl_deadman_message(r, "setHidden:", 1);       // a window of the tweak must not stay on screen without this app
     else if (t->is_view) leftover_note(r);
 }
+// A constraint between two views that are not in one tree (one was taken out meanwhile) cannot be activated: iOS raises
+// an exception for it, and in SpringBoard nobody catches that (#99). Such a call is left out, and rl_refused says why.
+__thread const char *rl_refused;
+static uint64_t layout_root(uint64_t item) { for (int i = 0; item && i < 100; i++) { uint64_t up = rl_m(item, "nsli_superitem", 0); if (!up) break; item = up; } return item; }
+static int constraint_fits(uint64_t c) {
+    uint64_t a = rl_m(c, "firstItem", 0), b = rl_m(c, "secondItem", 0); if (!a || !b || a == b) return 1;
+    if (!(rl_m(a, "respondsToSelector:", 1, rl_sel("nsli_superitem")) & rl_m(b, "respondsToSelector:", 1, rl_sel("nsli_superitem")) & 1)) return 1;
+    return layout_root(a) == layout_root(b);
+}
+static int constraints_refused(SEL sel, uint64_t r, uint64_t rcls, const uint8_t *f) {
+    int fits = 1;
+    if (sel == @selector(setActive:)) { if ((RL_X(f, 2) & 1) && types_for(rcls, @selector(secondItem))) fits = constraint_fits(r); }
+    else if (sel == @selector(activateConstraints:)) { id list = (__bridge id)(void *)RL_X(f, 2);
+        if (!rl_as_proxy(list) && [list isKindOfClass:NSArray.class]) for (id c in (NSArray *)list) { RLProxy *p = rl_as_proxy(c); if (p && !constraint_fits(p.remote)) { fits = 0; break; } } }
+    if (fits) return 0;
+    static int said; if (said++ < 20) rl_log(@"[BRIDGE] %s: the two views have no view in common, left out", sel_getName(sel));
+    rl_refused = "the two views have no view in common"; return 1;
+}
 static void forward(NSInvocation *inv, id receiver, uint64_t r, uint64_t rcls, uint64_t supercls) {
     static ptrdiff_t off_frame; static dispatch_once_t once; dispatch_once(&once, ^{ off_frame = ivar_getOffset(class_getInstanceVariable(NSInvocation.class, "_frame")); });
     SEL sel = inv.selector; const char *types = types_for(rcls, sel); const rl_layout *L = types ? rl_layout_for(types) : NULL;
     if (!L || !L->ok || !r || inv.methodSignature.frameLength != RL_FRAME) { rl_log(@"[BRIDGE] cannot forward %s (%s)", sel_getName(sel), types ?: "no type encoding"); return; }
     void *lframe = *(void **)((uint8_t *)(__bridge void *)inv + off_frame); uint8_t f[RL_FRAME], ret[RL_FRAME]; memcpy(f, lframe, RL_FRAME);
+    if (constraints_refused(sel, r, rcls, f)) return;
     NSMutableData *sret = nil; if (L->ret.kind == RL_INDIRECT) { sret = [NSMutableData dataWithLength:L->ret.size]; RL_X(f, 8) = (uint64_t)sret.mutableBytes; }
     rl_call_from_local(L, 2, rl_fn(supercls ? "objc_msgSendSuper2" : "objc_msgSend"), r, rl_sel(sel_getName(sel)), supercls, f, ret, rl_sel_family(sel_getName(sel)), receiver, sel_getName(sel));
     if (L->ret.kind == RL_INT) [inv setReturnValue:ret];
@@ -631,12 +650,12 @@ static id np_alloc(Class c) { static IMP imp; SEL s = sel_registerName("allocWit
 // ---------------- start ----------------
 int rl_start(void) {
     if (!g_inj_ready) return -1; caches(); twins_load();
-    static pthread_t t; pthread_create(&t, NULL, rl_hook_thread_main, NULL);
+    static pthread_t t; if (g_inj_excname) pthread_create(&t, NULL, rl_hook_thread_main, NULL);        // (the keyboard: calls, no hooks)
     g_rl_ready = 1;
 #ifdef RL_APP_ENGINE        // only scripts run in an app; the compiled tweaks are SpringBoard's
-    rl_hooks_install_pending();
+    rl_hooks_install_pending(); script_adopt();
 #else
-    rl_leftovers_clean(); rl_hooks_install_pending(); rl_tweaks_start();
+    rl_leftovers_clean(); rl_hooks_install_pending(); script_adopt(); rl_tweaks_start();
 #endif
     script_start_all(); return 0;
 }
@@ -664,6 +683,14 @@ static void keep_from_being_ended(int pid) {
         id a = [[(id)rl_getClass("RBSAssertion") alloc] initWithExplanation:@"jinsb" target:target attributes:@[stay, band]]; BOOL ok = a && [a acquireWithError:NULL];
         rl_log(@"[BRIDGE] keep-alive: protection against being ended in the background -> %s", ok ? "granted" : "refused"); if (ok) g_guard = a;
     } @catch (id e) { rl_log(@"[BRIDGE] keep-alive: no protection against being ended: %@", e); }
+}
+// The same for another process, on a memory rank of the caller's choice (an app whose tweaks should last, KeepRunning.m).
+id rl_protect(int pid, int band) {
+    @try {
+        id target = pid > 0 ? [(id)rl_getClass("RBSTarget") targetWithPid:pid] : nil, stay = [(id)rl_getClass("RBSResistTerminationGrant") grantWithResistance:40], rank = [(id)rl_getClass("RBSJetsamPriorityGrant") grantWithBand:(NSUInteger)band];
+        if (!target || !stay || !rank) return nil;
+        id a = [[(id)rl_getClass("RBSAssertion") alloc] initWithExplanation:@"jinsb app" target:target attributes:@[stay, rank]]; return a && [a acquireWithError:NULL] ? a : nil;
+    } @catch (id e) { rl_log(@"[BRIDGE] pid %d is not protected: %@", pid, e); return nil; }
 }
 int rl_keepalive(void) {
     @autoreleasepool {
